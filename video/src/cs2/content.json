@@ -1,0 +1,33 @@
+{
+  "hook": "5 sfaturi CS2\nca să câștigi\nmai multe dueluri",
+  "tips": [
+    {
+      "title": "Ține ținta la nivelul capului",
+      "text": "Nu te uita în podea. Când inamicul iese de după colț, ești deja pe cap.",
+      "visual": "crosshair"
+    },
+    {
+      "title": "Oprește-te înainte să tragi",
+      "text": "Ții A? Atinge scurt D. La viteză zero, primul glonț merge exact unde ținești.",
+      "visual": "strafe"
+    },
+    {
+      "title": "Rafale scurte la distanță",
+      "text": "Spray-ul urcă și se împrăștie. 2–3 gloanțe, pauză, din nou.",
+      "visual": "burst"
+    },
+    {
+      "title": "Învață 3 smoke-uri",
+      "text": "Pe harta ta preferată. Un smoke bun închide o linie întreagă de foc.",
+      "visual": "smoke"
+    },
+    {
+      "title": "Comunică scurt",
+      "text": "Unde, câți, cât HP. Atât. Fără povești după ce mori.",
+      "visual": "comms"
+    }
+  ],
+  "ctaTitle": "Încearcă-le\nîn meciul de diseară",
+  "ctaSub": "Salvează clipul ca să nu uiți",
+  "ctaNext": "Partea 2: setări și antrenament"
+}

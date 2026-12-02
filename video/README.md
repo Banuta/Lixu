@@ -22,3 +22,15 @@ npm run render   # face out/aicolors-promo.mp4
 
 Fără internet sau într-un container, poți folosi un Chrome deja instalat:
 `REMOTION_CHROME=/cale/catre/chrome npm run render`.
+
+## Editare TikTok: ACE pentru skin de 10€ (`AceEdit`)
+
+Pune clipul original în `public/tiktok/original.mp4` (nu e salvat în git), apoi:
+
+```bash
+npx remotion render AceEdit out/ace-raw.mp4
+ffmpeg -i out/ace-raw.mp4 -c:v libx264 -crf 20 -pix_fmt yuv420p -movflags +faststart \
+  -af "loudnorm=I=-14:TP=-1.5:LRA=11" -c:a aac -b:a 192k out/ace-tiktok.mp4
+```
+
+Momentele kill-urilor sunt în `KILLS`, în `src/tiktok/AceEdit.tsx`.
