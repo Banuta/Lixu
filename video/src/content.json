@@ -1,0 +1,14 @@
+{
+  "hook": "Tastatura ta știe\ncând plantezi bomba?",
+  "events": [
+    { "label": "Bomba plantată", "color": "#ff2d2d", "effect": "pulse" },
+    { "label": "Viață puțină", "color": "#ff8a00", "effect": "pulse" },
+    { "label": "Flash!", "color": "#ffffff", "effect": "flash" },
+    { "label": "Rundă câștigată", "color": "#22e06b", "effect": "wave" }
+  ],
+  "devicesTitle": "Tot biroul, sincronizat",
+  "devices": ["Tastatură", "Benzi WLED", "Govee", "Becuri Tuya", "Logitech G", "Placă de bază", "RAM RGB"],
+  "brand": "AI Colors",
+  "tagline": "Luminile PC-ului legate de CS2",
+  "cta": "github.com/banuta/lixu"
+}

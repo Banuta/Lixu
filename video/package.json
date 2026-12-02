@@ -1,0 +1,22 @@
+{
+  "name": "aicolors-video",
+  "version": "1.0.0",
+  "description": "Clip promo AI Colors făcut cu Remotion",
+  "scripts": {
+    "studio": "remotion studio",
+    "render": "remotion render AiColorsPromo out/aicolors-promo.mp4",
+    "still": "remotion still AiColorsPromo out/preview.png --frame=150"
+  },
+  "license": "ISC",
+  "dependencies": {
+    "@remotion/cli": "4.0.548",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "remotion": "4.0.548"
+  },
+  "private": true,
+  "devDependencies": {
+    "@types/react": "^18.3.12",
+    "typescript": "^5.6.3"
+  }
+}
