@@ -103,6 +103,8 @@ def api_get(con, cale, q):
                 a["sugestii"] = [{"id": chei[k]["id"], "nume": chei[k]["nume"]}
                                  for k in db.nume_apropiate(a["cheie"], chei)]
         return lista
+    if cale == "formate":
+        return [dict(r) for r in con.execute("SELECT id,tip,fisier,moment,folosiri FROM formate_invatate ORDER BY id DESC")]
     if cale == "importuri":
         return {"importuri": [dict(r) for r in con.execute(
                     "SELECT id,moment,fisier,tip,rezumat,length(continut) AS marime, "
@@ -142,6 +144,10 @@ def api_post(con, cale, d):
         noi = {r[0] for r in con.execute("SELECT id FROM registru WHERE import_id=?", (iid,))}
         raport["probleme"] = [p for p in validare.verifica(con) if noi & set(p["ids"])]
         raport["import_id"] = iid
+        if analiza.get("harta") and importer.invata_format(con, xlsx.read_workbook(continut), analiza["harta"], nume):
+            raport["mesaje"].append("Am învățat formatul acestui fișier: data viitoare îl citește programul, fără AI și gratuit.")
+        if analiza.get("format_id"):
+            con.execute("UPDATE formate_invatate SET folosiri=folosiri+1 WHERE id=?", (analiza["format_id"],))
         IMPORTURI[d["token"]] = (nume, analiza, continut, iid)     # pastrat pentru verificarea AI
         return raport
     if cale == "registru/observatii":
@@ -298,6 +304,9 @@ def api_post(con, cale, d):
             rec["ordine"] = con.execute("SELECT COALESCE(MAX(ordine),0)+1 FROM utilaje").fetchone()[0]
             con.execute(f"INSERT INTO utilaje({','.join(rec)}) VALUES({','.join('?' * len(rec))})", list(rec.values()))
         return {}
+    if cale == "formate/sterge":
+        con.execute("DELETE FROM formate_invatate WHERE id=?", (d["id"],))
+        return {}
     if cale == "utilaje/sterge":
         con.execute("DELETE FROM utilaje WHERE cheie=?", (d["cheie"],))
         return {}
@@ -364,7 +373,15 @@ def analizeaza_fisier(con, nume, continut, analiza=None):
     an = int(db.setare(con, "sezon_start")[:4])
     try:
         if analiza is None:
-            analiza = importer.analizeaza(continut, nume, an)
+            try:
+                analiza = importer.analizeaza(continut, nume, an)
+            except ValueError as e:
+                if "Nu recunosc" not in str(e):
+                    raise
+                # un format citit deja o data de AI: programul il stie, fara AI si fara cost
+                analiza = importer.din_formate_invatate(con, xlsx.read_workbook(continut), nume, an)
+                if analiza is None:
+                    raise
     except ValueError as e:
         if ai.disponibil(con) and "Nu recunosc" in str(e):
             raise Refuz(str(e) + " [ai]")
@@ -377,7 +394,8 @@ def analizeaza_fisier(con, nume, continut, analiza=None):
         del IMPORTURI[next(iter(IMPORTURI))]
     IMPORTURI[token] = (nume, analiza, continut)
     r = {"token": token, "fisier": nume, "tip": analiza["tip"], "ai": analiza.get("ai", ""),
-         "ai_disponibil": ai.disponibil(con)}
+         "ai_disponibil": ai.disponibil(con), "citit_de": analiza.get("sursa", "program"),
+         "format_fisier": analiza.get("format_fisier", "")}
     r["nr_personal"] = len(analiza.get("personal", []))
     r["nr_utilaje"] = len(analiza.get("utilaje", []))
     r["nr_tichete"] = len(analiza.get("tichete", []))
@@ -453,6 +471,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             harta = ai.citeste_fisier(con, nume, sheets)
             analiza = importer.din_harta(sheets, harta, int(db.setare(con, "sezon_start")[:4]))
+            analiza.update(sursa="ai", harta=harta)
         except ValueError as e:
             return self._trimite(400, {"eroare": str(e)})
         except Exception as e:

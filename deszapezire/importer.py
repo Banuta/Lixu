@@ -1,5 +1,6 @@
 """Recunoasterea si importul fisierelor Excel."""
 import datetime as dt
+import json
 import re
 
 import db
@@ -340,7 +341,7 @@ def analizeaza(data, nume_fisier, an):
     centr = _centralizator_nou(sheets)
     if centr:
         return {"tip": "centralizator", "utilaje": centr, "istoric": []}
-    m = re.search(r"col\w*\W*(\d)", nume_fisier, re.I) or re.match(r"\s*(\d)\D", nume_fisier)
+    m = re.search(r"col\w*?\W*(\d)", nume_fisier, re.I) or re.match(r"\s*(\d)\D", nume_fisier)
     coloana = m[1] if m else ""
     vizibile = [s for s in sheets if not s["hidden"]]
     if vizibile and all(s["name"].upper().startswith("TURA") for s in vizibile):
@@ -714,3 +715,141 @@ def din_harta(sheets, harta, an):
     if tip == "centralizator" and utilaje:
         return {"tip": "centralizator", "utilaje": utilaje, "istoric": [], "ai": harta.get("explicatie", "")}
     raise ValueError("Nici AI-ul nu a gasit date de importat in acest fisier. " + (harta.get("explicatie") or ""))
+
+
+# ---------------------------------------------------------------- formate invatate de la AI
+# Dupa ce AI-ul a citit un fisier nou si importul a fost confirmat, programul tine minte unde sunt
+# datele (harta coloanelor + capul de tabel al fiecarei foi). Un fisier cu acelasi format se citeste
+# apoi direct de program, fara AI si fara cost.
+
+INTERVALE_VALIDE = ("07:00-19:00", "19:00-07:00", "00:00-07:00")
+
+
+def _semnatura(rows, r):
+    """Capul de tabel al unei foi, normalizat (coloana:text). Gol daca are prea putine celule."""
+    celule = [(c, _norm(v)) for c, v in sorted(rows.get(r, {}).items()) if _norm(v)]
+    return "|".join(f"{c}:{v}" for c, v in celule) if len(celule) >= 3 else ""
+
+
+def sablon_din_harta(sheets, harta):
+    """(amprenta, sablon) pentru o harta data de AI, sau None daca formatul nu se poate recunoaste sigur."""
+    if harta.get("tip") not in ("registru", "personal", "centralizator"):
+        return None
+    dupa_nume = {s["name"]: s for s in sheets}
+    sabloane = {}
+    for h in harta.get("foi", []):
+        s = dupa_nume.get(h.get("nume_foaie"))
+        if not s:
+            continue
+        sem = _semnatura(s["rows"], int(h.get("rand_antet") or 0))
+        if not sem:
+            if h.get("foloseste"):
+                return None         # o foaie folosita fara cap de tabel clar: nu invatam
+            continue
+        if sem in sabloane and sabloane[sem]["foloseste"]:
+            continue
+        sabloane[sem] = {
+            "semnatura": sem, "foloseste": bool(h.get("foloseste")),
+            "col": {k: v for k, v in (h.get("col") or {}).items() if isinstance(v, int) and v > 0},
+            "cu_data": bool(h.get("data")), "cu_interval": bool(h.get("interval")),
+            "cu_coloana": bool(h.get("coloana_implicita")),
+            "echipa": db.curat(h.get("echipa")) if _norm(h.get("echipa")) != _norm(s["name"]) else ""}
+    folosite = sorted(k for k, v in sabloane.items() if v["foloseste"])
+    if not folosite:
+        return None
+    return harta["tip"] + "#" + "#".join(folosite), {"tip": harta["tip"], "sabloane": list(sabloane.values())}
+
+
+def _data_din(text, an):
+    d = date_din_text(text or "", an)
+    if not d:
+        return None
+    zi = d[0]
+    # sezonul trece peste Anul Nou: ianuarie-iunie fara an scris tin de anul urmator
+    if zi.year == an and zi.month < 7 and not re.search(rf"{zi.month}[./]{an}|{zi.month:02d}[./]{an}", text):
+        zi = zi.replace(year=an + 1)
+    return zi
+
+
+def _interval_din(text):
+    iv = interval_normalizat(text or "")
+    if iv in INTERVALE_VALIDE:
+        return iv
+    schimb = re.search(r"sch\w*\.?\s*(\d)", text or "", re.I)
+    if schimb:
+        return "07:00-19:00" if schimb[1] == "1" else "19:00-07:00"
+    t = _norm(text)
+    if re.search(r"(?<![a-z])noapte(a)?(?![a-z])", t):
+        return "19:00-07:00"
+    if re.search(r"(?<![a-z])(zi|ziua)(?![a-z])", t):
+        return "07:00-19:00"
+    return ""
+
+
+def din_sablon(sheets, sablon, nume_fisier, an):
+    """Citeste un fisier dupa un format invatat. None daca fisierul nu are exact acel format."""
+    foi = []
+    for s in sheets:
+        if s["hidden"] or not s["rows"]:
+            continue
+        gasit = None
+        for r in sorted(s["rows"])[:30]:
+            sem = _semnatura(s["rows"], r)
+            x = next((x for x in sablon["sabloane"] if x["semnatura"] == sem), None) if sem else None
+            if x:
+                gasit = (r, x)
+                break
+        if not gasit:
+            if len(s["rows"]) >= 3:
+                return None         # o foaie cu date pe care formatul invatat nu o cunoaste
+            continue
+        r, x = gasit
+        if not x["foloseste"]:
+            continue
+        titlu = " ".join(v for rr in sorted(s["rows"]) if rr < r for v in s["rows"][rr].values())
+        h = {"nume_foaie": s["name"], "foloseste": True, "rand_antet": r, "col": x["col"], "nota": "",
+             "data": "", "interval": "", "coloana_implicita": "", "echipa": x["echipa"]}
+        # data, tura si coloana tin de fiecare fisier: se cauta din nou, la fel ca prima data
+        if x["cu_data"]:
+            zi = _data_din(s["name"], an) or _data_din(titlu, an) or _data_din(nume_fisier, an)
+            if not zi:
+                return None
+            h["data"] = zi.isoformat()
+        if x["cu_interval"]:
+            h["interval"] = _interval_din(s["name"]) or _interval_din(titlu) or _interval_din(nume_fisier)
+            if not h["interval"]:
+                return None
+            if h["data"] and h["interval"].startswith("00"):
+                h["data"] = (dt.date.fromisoformat(h["data"]) - dt.timedelta(days=1)).isoformat()
+        if x["cu_coloana"]:
+            m = re.search(r"col\w*?\W*(\d)", nume_fisier, re.I) or re.match(r"\s*(\d)\D", nume_fisier)
+            if not m:
+                return None
+            h["coloana_implicita"] = m[1]
+        foi.append(h)
+    if not foi:
+        return None
+    try:
+        return din_harta(sheets, {"tip": sablon["tip"], "explicatie": "", "foi": foi}, an)
+    except ValueError:
+        return None
+
+
+def din_formate_invatate(con, sheets, nume_fisier, an):
+    for f in con.execute("SELECT id, fisier, sablon FROM formate_invatate ORDER BY id DESC"):
+        analiza = din_sablon(sheets, json.loads(f["sablon"]), nume_fisier, an)
+        if analiza:
+            analiza.update(sursa="format", format_id=f["id"], format_fisier=f["fisier"], ai="")
+            return analiza
+    return None
+
+
+def invata_format(con, sheets, harta, nume_fisier):
+    rezultat = sablon_din_harta(sheets, harta)
+    if not rezultat:
+        return False
+    amprenta, sablon = rezultat
+    con.execute("INSERT INTO formate_invatate(amprenta,tip,sablon,fisier,moment) VALUES(?,?,?,?,?) "
+                "ON CONFLICT(amprenta) DO UPDATE SET sablon=excluded.sablon, fisier=excluded.fisier, moment=excluded.moment",
+                (amprenta, sablon["tip"], json.dumps(sablon, ensure_ascii=False), nume_fisier, db.acum()))
+    return True

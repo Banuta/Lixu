@@ -125,11 +125,26 @@ const PAGINI = {
     const fisier = h("input", { type: "file", accept: ".xlsx", multiple: true, hidden: true });
     const [setariAI, personal] = await Promise.all([api("ai/conversatie").then(c => c.setari).catch(() => ({})), api("personal")]);
     const aiGata = setariAI.are_cheie && setariAI.sdk_instalat;
-    const bifaAI = h("input", { type: "checkbox", checked: aiGata, disabled: !aiGata });
+    // fisierele cunoscute (recunoscute de program sau cu format invatat) trec gratuit;
+    // AI-ul verifica automat doar fisierele noi, pe care le-a citit el
+    const bifaAI = h("input", { type: "checkbox", checked: false, disabled: !aiGata });
     const importa = h("button", { class: "principal", hidden: true }, "Importă");
     const rezumat = h("div", {});
     const analizeaza = async (f, cuAI) => api("import/analizeaza?nume=" + encodeURIComponent(f.name) + (cuAI ? "&ai=1" : ""), await f.arrayBuffer(), { brut: true });
     const ORDINE = { centralizator: 0, personal: 1, principal: 2, registru: 3 };
+    const formate = h("div", {});
+    formate.reincarca = async () => {
+      const lista = await api("formate");
+      formate.replaceChildren(...(lista.length ? [h("div", { class: "card" }, h("h2", {}, "Formate învățate de la AI"),
+        h("p", {}, "Fișierele cu aceste formate le citește programul singur, gratuit. Dacă un format a fost învățat greșit, șterge-l: data viitoare fișierul va fi citit din nou de AI."),
+        tabel(["Învățat din fișierul", "Tip", "Când", "Folosit de", ""], lista.map(f => h("tr", {},
+          h("td", {}, f.fisier), h("td", {}, f.tip), h("td", {}, f.moment), h("td", {}, `${f.folosiri} ori`),
+          h("td", {}, h("button", { class: "mic pericol", onclick: () => incearca(async () => {
+            if (!confirm(`Ștergi formatul învățat din „${f.fisier}”?`)) return;
+            await api("formate/sterge", { id: f.id }); formate.reincarca();
+          }) }, "Șterge"))))))] : []));
+    };
+    formate.reincarca();
     const carduri = () => [...zona.children].filter(c => c.importa && !c.importat);
     const actualizeaza = () => {
       const c = carduri();
@@ -168,22 +183,28 @@ const PAGINI = {
         // utilajele si soferii intai, ca registrul sa poata fi verificat fata de ele
         for (const card of carduri().sort((x, y) => ORDINE[x.tip] - ORDINE[y.tip])) {
           const r = await card.importa();
-          if (r) facute.push({ token: card.token, import_id: r.import_id });
+          if (r) facute.push({ token: card.token, import_id: r.import_id, citit_de: card.citit_de });
         }
       } finally { importa.disabled = false; actualizeaza(); }
       rezumat.replaceChildren(h("div", { class: "alerta bine" }, `Import terminat: ${facute.length} fișier${facute.length === 1 ? "" : "e"}. Rezultatul este în fiecare card de mai jos.`));
-      if (facute.length && bifaAI.checked) {
-        await api("ai/verifica-importuri", { importuri: facute });
-        rezumat.append(h("div", { class: "alerta" }, "Asistentul AI verifică acum ce s-a importat. Răspunsul apare în „Asistent AI” (dreapta sus)."));
+      const deVerificat = aiGata ? facute.filter(x => bifaAI.checked || x.citit_de === "ai") : [];
+      const gratuite = facute.length - deVerificat.length;
+      if (gratuite) rezumat.append(h("div", { class: "alerta bine" },
+        `${gratuite} fișier${gratuite === 1 ? "" : "e"} cunoscut${gratuite === 1 ? "" : "e"} de program: verificat${gratuite === 1 ? "" : "e"} doar cu regulile programului, fără AI și fără cost.`));
+      if (deVerificat.length) {
+        await api("ai/verifica-importuri", { importuri: deVerificat });
+        rezumat.append(h("div", { class: "alerta" }, `Asistentul AI verifică acum ${deVerificat.length === 1 ? "fișierul citit de el" : deVerificat.length + " fișiere"}. Răspunsul apare în „Asistent AI” (dreapta sus).`));
         deschideAI();
       }
+      formate.reincarca();
     }));
     return [h("div", { class: "card" }, h("h2", {}, "Import fișiere Excel"),
       h("div", { class: "bara" }, h("button", { class: "principal", onclick: () => fisier.click() }, "Alege fișierele Excel…"), fisier,
-        h("label", { class: "bifa", title: aiGata ? "" : "Configurează întâi Asistentul AI (dreapta sus)" }, bifaAI, "După import, Asistentul AI verifică fișierele")),
+        h("label", { class: "bifa", title: aiGata ? "" : "Configurează întâi Asistentul AI (dreapta sus)" }, bifaAI, "Verifică cu AI și fișierele cunoscute (costă)")),
       h("p", {}, "Poți alege mai multe fișiere deodată. Programul recunoaște singur ce este fiecare (utilaje, șoferi, registru de mișcare); ce nu recunoaște citește Asistentul AI, fără să modifici fișierul. Verifică ce a găsit și apasă „Importă”: ordinea corectă o pune programul."),
+      h("p", {}, "Fișierele cunoscute trec gratuit: sunt verificate doar cu regulile programului. Asistentul AI verifică automat numai fișierele noi, citite de el, iar după import programul ține minte formatul lor, ca data viitoare să le citească singur."),
       h("p", {}, "Nimic nu se salvează până nu apeși „Importă”. La un reimport pentru aceeași dată, tură și coloană, rândurile vechi trec în arhivă (Istoric importuri).")),
-    zona, h("div", { class: "bara" }, importa), rezumat];
+    zona, h("div", { class: "bara" }, importa), rezumat, formate];
   }],
 
   registru: ["Registru mișcare", async () => {
@@ -602,14 +623,15 @@ function cardImport(a, personal, laSchimbare) {
   const scoate = h("button", { type: "button", class: "mic pericol", title: "Nu importa acest fișier", onclick: () => { card.remove(); laSchimbare(); } }, "Scoate");
   const card = h("div", { class: "card" }, h("div", { class: "bara", style: "justify-content:space-between" },
       h("h2", { style: "margin:0" }, `${a.fisier}`), scoate),
-    h("div", { class: "alerta bine" }, `Am recunoscut: ${tipuri[a.tip]}${a.ai ? " (citit de Asistentul AI)" : ""}. ${info.join(" ")}`),
+    h("div", { class: "alerta bine" }, `Am recunoscut: ${tipuri[a.tip]}${a.citit_de === "ai" ? " (citit de Asistentul AI)" : a.citit_de === "format" ? ` (după formatul învățat din „${a.format_fisier}”, fără AI, gratuit)` : ""}. ${info.join(" ")}`),
+    a.citit_de === "format" ? h("div", { class: "alerta" }, "Verifică data, tura și coloana fiecărei foi înainte de import: programul le-a dedus din numele foilor și al fișierului.") : null,
     a.ai ? h("div", { class: "alerta" }, "Asistentul AI: " + a.ai + " Verifică previzualizarea înainte de import.") : null,
     a.fara_centralizator ? h("div", { class: "alerta" }, "Centralizatorul de utilaje nu este încă în baza de date. Alege-l împreună cu acest fișier: se importă primul.") : null,
     a.tip === "personal" ? h("div", { class: "bara" }, camp("Coloana pentru toți (gol = din fișier)", col)) : null,
     a.nr_istoric ? h("label", { class: "bifa" }, istoric, `Păstrează în baza de date și registrul vechi din fișier (${a.nr_istoric} rânduri)`) : null,
     foi.length ? tabel(["Import", "Foaia", "Data turei", "Tura · interval", "Col.", "Rânduri", "Observații"], foi.map(f => f.rand)) : null,
     diferite, noi, editor ? editor.el : null, rezultat);
-  Object.assign(card, { importa, tip: a.tip, token: a.token });
+  Object.assign(card, { importa, tip: a.tip, token: a.token, citit_de: a.citit_de });
   return card;
 }
 

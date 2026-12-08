@@ -64,7 +64,9 @@ Butonul **Asistent AI** (dreapta sus) deschide căsuța de discuție, pe orice p
 
 * **Verificare completă**: AI-ul citește registrul, personalul și centralizatorul și listează ce nu este corect, inclusiv ce scapă regulilor fixe: nume scrise greșit, șoferi în altă tură decât echipa lor (pară/impară, zi/noapte), coloana șoferului diferită de a utilajului, utilaje în reparație sau defecte folosite, foi de parcurs lipsă sau din altă serie, ture incomplete.
 * **Întrebări libere**: „Cine a lucrat pe B 39 GXT săptămâna asta?”, „De ce apare eroarea la Gheorghe Ion?”, „Ce șoferi din coloana 4 nu au lucrat deloc?”.
-* **La import**: fișierele nerecunoscute sunt citite de AI. Dacă bifa „După import, Asistentul AI verifică fișierele” este pusă, AI-ul compară fiecare Excel cu ce s-a importat și cu datele existente.
+* **La import**: fișierele nerecunoscute sunt citite de AI. După import, AI-ul verifică automat doar aceste fișiere noi: compară Excelul cu ce s-a importat și cu datele existente.
+* **Fișierele cunoscute trec gratuit**: cele recunoscute de program sunt verificate doar cu regulile programului, fără AI. Cu bifa „Verifică cu AI și fișierele cunoscute (costă)” le verifică și AI-ul.
+* **Formate învățate**: după ce AI-ul a citit un fișier nou și importul a fost făcut, programul ține minte formatul (capul de tabel și coloanele). Un fișier cu același format, de exemplu aceeași foaie pentru altă zi, îl citește apoi programul singur, gratuit. Data, tura și coloana le caută din nou în numele foii, în titlu și în numele fișierului. Dacă nu le găsește, fișierul merge iar la AI. Lista formatelor învățate e în pagina Import, de unde un format greșit se poate șterge.
 * AI-ul **doar citește** baza de date (conexiune read-only). Nu vede cheia API, setările și fișierele originale. Corecturile le faci tu în aplicație.
 
 ### Configurare
