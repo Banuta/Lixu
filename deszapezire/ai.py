@@ -16,11 +16,15 @@ import db
 import validare
 
 MODELE = {
-    # model: (eticheta, pret USD pe 1M tokeni: intrare, iesire, scriere cache, citire cache)
-    "claude-opus-5-5": ("Claude Opus 5.5 (recomandat)", 4.00, 20.00, 5.00, 0.20),
-    "claude-sonnet-5-5": ("Claude Sonnet 5.5 (mai ieftin)", 2.00, 10.00, 2.50, 0.10),
+    # model: (eticheta, pret USD pe 1M tokeni: intrare, iesire, scriere cache, citire cache[, pret pentru cereri lungi])
+    "claude-haiku-5-5": ("Claude Haiku 5.5 (ieftin, recomandat pentru folosirea zilnica)", 0.10, 0.50, 0.125, 0.01,
+                         (0.50, 2.50, 0.625, 0.05)),
+    "claude-sonnet-5-5": ("Claude Sonnet 5.5 (mediu)", 2.00, 10.00, 2.50, 0.10),
+    "claude-opus-5-5": ("Claude Opus 5.5 (cel mai atent, cel mai scump)", 4.00, 20.00, 5.00, 0.20),
 }
-MODEL_IMPLICIT = "claude-opus-5-5"
+MODEL_IMPLICIT = "claude-haiku-5-5"
+PRAG_CERERE_LUNGA = 100_000   # Haiku: peste atatia tokeni intr-o cerere se aplica al doilea pret
+FARA_REZERVA = ("claude-haiku-5-5",)  # modele fara model de rezerva pe server
 MAX_PASI = 30                 # apeluri catre AI intr-o singura intrebare
 MAX_RANDURI = 400             # randuri intoarse de o interogare
 MAX_CARACTERE = 60000         # marimea maxima a unui rezultat trimis AI-ului
@@ -38,7 +42,8 @@ def setari(con):
     return {"model": model if model in MODELE else MODEL_IMPLICIT,
             "are_cheie": bool(cheie or os.environ.get("ANTHROPIC_API_KEY")),
             "cheie_mascata": ("…" + cheie[-4:]) if cheie else ("din ANTHROPIC_API_KEY" if os.environ.get("ANTHROPIC_API_KEY") else ""),
-            "modele": [{"id": k, "eticheta": v[0], "pret": list(v[1:])} for k, v in MODELE.items()],
+            "modele": [{"id": k, "eticheta": v[0], "pret": list(v[1:5]),
+                        "pret_lung": list(v[5]) if len(v) > 5 else None} for k, v in MODELE.items()],
             "sdk_instalat": _sdk() is not None}
 
 
@@ -220,8 +225,19 @@ def _consum(con_or_none, usage, model):
     iesire = getattr(usage, "output_tokens", 0) or 0
     scris = getattr(usage, "cache_creation_input_tokens", 0) or 0
     citit = getattr(usage, "cache_read_input_tokens", 0) or 0
-    cost = (intrare * pret[1] + iesire * pret[2] + scris * pret[3] + citit * pret[4]) / 1e6
+    tarif = pret[1:5]
+    if len(pret) > 5 and intrare + scris + citit > PRAG_CERERE_LUNGA:
+        tarif = pret[5]
+    cost = (intrare * tarif[0] + iesire * tarif[1] + scris * tarif[2] + citit * tarif[3]) / 1e6
     return intrare, iesire, scris, citit, cost
+
+
+def _rezerva(model):
+    """Parametrii pentru modelul de rezerva de pe server (daca modelul refuza din motive de siguranta,
+    alt model continua). Haiku nu are rezerva: parametrul nu se trimite deloc."""
+    if model in FARA_REZERVA:
+        return {}
+    return {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
 
 
 def _text(continut):
@@ -340,8 +356,7 @@ def _bucla(efort):
             r = client.beta.messages.create(
                 model=model,
                 max_tokens=16000,
-                betas=["server-side-fallback-2026-07-01"],
-                fallbacks="default",          # daca modelul refuza din motive de siguranta, alt model continua
+                **_rezerva(model),
                 output_config={"effort": efort},
                 cache_control={"type": "ephemeral"},
                 system=sistem,
@@ -459,8 +474,7 @@ def citeste_fisier(con, nume_fisier, sheets):
     client = anthropic.Anthropic(api_key=cheie) if cheie else anthropic.Anthropic()
     text = importer.foi_ca_text(sheets, primele=30)
     r = client.beta.messages.create(
-        model=model, max_tokens=16000,
-        betas=["server-side-fallback-2026-07-01"], fallbacks="default",
+        model=model, max_tokens=16000, **_rezerva(model),
         output_config={"effort": "medium", "format": {"type": "json_schema", "schema": _schema_harta()}},
         system=INSTRUCTIUNI_CITIRE,
         messages=[{"role": "user", "content": f"Fisierul: {nume_fisier}\nAnul sezonului: {an}\n\n{text}"}],

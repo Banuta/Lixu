@@ -70,10 +70,29 @@ Butonul **Asistent AI** (dreapta sus) deschide căsuța de discuție, pe orice p
 ### Configurare
 1. Creează o cheie API în contul Anthropic (console.anthropic.com → API Keys) și încarcă credit.
 2. În Asistent AI → „Setări și consum”, lipește cheia și apasă Salvează. Cheia rămâne doar în baza de date locală. Poate veni și din variabila de mediu `ANTHROPIC_API_KEY`.
-3. Model: Claude Opus 5.5 (recomandat) sau Claude Sonnet 5.5 (cam la jumătate de preț).
+3. Model (se schimbă oricând din „Setări și consum”):
+   * **Claude Haiku 5.5** (implicit): cel mai ieftin, de aproximativ 40 de ori mai ieftin decât Opus. Ajunge pentru întrebări, citirea fișierelor și verificările zilnice.
+   * **Claude Sonnet 5.5**: varianta de mijloc.
+   * **Claude Opus 5.5**: cel mai atent. Merită pentru verificarea finală, de exemplu înainte de raportul lunar. Costă de aproximativ 40 de ori mai mult decât Haiku.
 
 ### Consum
-Sub fiecare răspuns apare consumul întrebării: numărul de apeluri, tokenii de intrare (și cei luați din cache, de 20 de ori mai ieftini), tokenii de ieșire și costul aproximativ în dolari. În „Setări și consum” apar costul conversației și totalul. Prețuri Opus 5.5: 4 $ / 1 milion tokeni la intrare, 20 $ / 1 milion la ieșire, 0,20 $ / 1 milion din cache.
+Sub fiecare răspuns apare consumul întrebării: numărul de apeluri, tokenii de intrare (și cei luați din cache, de 20 de ori mai ieftini), tokenii de ieșire și costul aproximativ în dolari. În „Setări și consum” apar costul conversației și totalul.
+
+| Model | Intrare | Ieșire | Din cache |
+|---|---|---|---|
+| Haiku 5.5 (cerere până la 100.000 tokeni) | 0,10 $ | 0,50 $ | 0,01 $ |
+| Haiku 5.5 (cerere peste 100.000 tokeni) | 0,50 $ | 2,50 $ | 0,05 $ |
+| Sonnet 5.5 | 2 $ | 10 $ | 0,10 $ |
+| Opus 5.5 | 4 $ | 20 $ | 0,20 $ |
+
+Prețurile sunt pe 1 milion de tokeni. Cost estimat al unei cereri:
+
+| Cerere | Haiku 5.5 | Opus 5.5 |
+|---|---|---|
+| Întrebare simplă | 0,001–0,003 $ | 0,03–0,08 $ |
+| Citirea unui fișier nerecunoscut | 0,002–0,005 $ | 0,05–0,10 $ |
+| Verificare completă a sezonului | 0,01–0,05 $ | 0,30–1,00 $ |
+| Verificarea după import a 3–4 fișiere | 0,02–0,06 $ | 0,50–1,50 $ |
 
 ### Date trimise
 Ce citește AI-ul (nume de șoferi, numere de înmatriculare, foi de parcurs, conținutul fișierelor importate) se trimite la Anthropic pentru procesare. CNP-urile din lista de șoferi nu se salvează în baza de date și nu se trimit niciodată AI-ului: din conținutul Excel trimis, orice număr de 12-13 cifre este înlocuit cu „[CNP ascuns]”. Fișierul original rămâne doar local (Istoric importuri), iar AI-ul nu îl poate citi.

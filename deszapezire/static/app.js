@@ -665,7 +665,8 @@ function deseneazaAI(c) {
     : !c.setari.sdk_instalat ? "Lipsește biblioteca anthropic: închide aplicația și rulează  python -m pip install anthropic"
     : !c.setari.are_cheie ? "Introdu cheia API Anthropic în „Setări și consum” (mai jos)." : "";
   e.model.replaceChildren(...c.setari.modele.map(m => h("option", { value: m.id, selected: m.id === c.setari.model },
-    `${m.eticheta} – $${m.pret[0]} / $${m.pret[1]} pe 1M tokeni (intrare / ieșire)`)));
+    `${m.eticheta} – $${m.pret[0]} / $${m.pret[1]} pe 1M tokeni (intrare / ieșire)` +
+    (m.pret_lung ? `, $${m.pret_lung[0]} / $${m.pret_lung[1]} peste 100.000 tokeni pe cerere` : ""))));
   e.infoCheie.textContent = c.setari.cheie_mascata ? `Cheie salvată: ${c.setari.cheie_mascata}` : "Nicio cheie salvată.";
   e.costuri.replaceChildren(h("p", {}, `Conversația curentă: ${c.intrebari} întrebări · ≈ ${bani(c.cost_conversatie)}. Total de la instalare: ≈ ${bani(c.cost_total)}.`),
     h("p", {}, "Prețurile sunt cele publice ale Anthropic, în dolari; costul real apare în contul Anthropic."));
