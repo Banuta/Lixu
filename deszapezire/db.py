@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS utilaje(
   latime_plug TEXT DEFAULT '', latime_lucru TEXT DEFAULT '', solid TEXT DEFAULT '', lichid TEXT DEFAULT '',
   front TEXT DEFAULT '', transport TEXT DEFAULT '', alocare TEXT DEFAULT '', urg0 TEXT DEFAULT '',
   urg1 TEXT DEFAULT '', urg2 TEXT DEFAULT '', coloana TEXT DEFAULT '', ordine INTEGER DEFAULT 0,
-  stare TEXT DEFAULT '', observatii TEXT DEFAULT '');
+  stare TEXT DEFAULT '', observatii TEXT DEFAULT '', sursa TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS angajati(
   id INTEGER PRIMARY KEY, nume TEXT NOT NULL, cheie TEXT NOT NULL UNIQUE, program TEXT DEFAULT '12h',
   functie TEXT DEFAULT 'Sofer', coloana TEXT DEFAULT '', echipa TEXT DEFAULT '',
@@ -75,7 +75,7 @@ def connect():
     return con
 
 
-COLOANE_NOI = {"utilaje": {"stare": "TEXT DEFAULT ''", "observatii": "TEXT DEFAULT ''"}}
+COLOANE_NOI = {"utilaje": {"stare": "TEXT DEFAULT ''", "observatii": "TEXT DEFAULT ''", "sursa": "TEXT DEFAULT ''"}}
 
 
 def init():

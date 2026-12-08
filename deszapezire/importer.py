@@ -503,6 +503,7 @@ def salveaza(con, analiza, nume_fisier, optiuni, import_id):
         for u in analiza["utilaje"]:
             rec = dict(u, cheie=db.cheie_nr(u["nr"]), nr=db.nr_afisat(u["nr"]))
             rec["ordine"] = int(float(u["ordine"] or 0))
+            rec["sursa"] = ""  # din Centralizator, nu adăugat din Parc auto
             cols = list(rec)
             upd = ",".join(f"{c}=excluded.{c}" for c in cols if c not in ("cheie", "coloana"))
             con.execute(
