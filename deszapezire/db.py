@@ -52,6 +52,9 @@ CREATE TABLE IF NOT EXISTS registru_arhiva(
   cod TEXT, angajat_id INTEGER, foaie TEXT, observatii TEXT, sursa TEXT, sofer_text TEXT, import_id INTEGER,
   sofer TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS setari(cheie TEXT PRIMARY KEY, valoare TEXT);
+CREATE TABLE IF NOT EXISTS ore_utilaje(
+  cheie_utilaj TEXT NOT NULL, nr TEXT NOT NULL, data TEXT NOT NULL, ore REAL NOT NULL,
+  observatii TEXT DEFAULT '', moment TEXT DEFAULT '', PRIMARY KEY(cheie_utilaj, data));
 CREATE TABLE IF NOT EXISTS ai_mesaje(
   id INTEGER PRIMARY KEY, moment TEXT NOT NULL, rol TEXT NOT NULL, continut TEXT NOT NULL,
   text TEXT DEFAULT '', vizibil INTEGER NOT NULL DEFAULT 1, intrare INTEGER DEFAULT 0, iesire INTEGER DEFAULT 0,

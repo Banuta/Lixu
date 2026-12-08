@@ -113,6 +113,38 @@ async function sterge(intrebare, cale, corp) {
 }
 
 /* ------------------------------------------------------------ pagini */
+
+/* ---- Ore de funcționare utilaje: căsuța de introducere și pontajul lor ---- */
+const oreRo = v => v ? String(Math.round(v * 100) / 100).replace(".", ",") : "";
+const aziISO = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
+async function cardOreUtilaje(dupa) {
+  const [utilaje, ultimele] = await Promise.all([api("utilaje"), api("ore_utilaje/ultimele")]);
+  const nr = intrare("nr", stare.oreNr || "", { list: "l-utilaje-ore", placeholder: "B 123 ABC", required: true, autocomplete: "off" });
+  const data = intrare("data", stare.oreData || aziISO(), { type: "date", required: true });
+  const ore = intrare("ore", "", { placeholder: "8 sau 8:30", inputmode: "decimal", required: true, size: 8 });
+  const obs = intrare("observatii", "", { placeholder: "opțional" });
+  const ultimeleDiv = h("div", {});
+  const deseneazaLista = l => ultimeleDiv.replaceChildren(l.length ? tabel(["Utilaj", "Data", "Ore", "Observații", "Introdus la"],
+    l.map(x => h("tr", {}, h("td", {}, x.nr), h("td", {}, ro(x.data)), h("td", {}, oreRo(x.ore)), h("td", {}, x.observatii || ""), h("td", {}, x.moment))))
+    : h("p", {}, "Încă nu s-au introdus ore."));
+  deseneazaLista(ultimele);
+  const form = h("form", { class: "bara", onsubmit: e => { e.preventDefault(); incearca(async () => {
+    const r = await api("ore_utilaje/salveaza", { nr: nr.value, data: data.value, ore: ore.value, observatii: obs.value });
+    stare.oreNr = ""; stare.oreData = data.value;
+    mesaj(r.ore ? `Salvat: ${r.nr}, ${ro(r.data)}: ${oreRo(r.ore)} ore` + (r.vechi != null ? ` (în loc de ${oreRo(r.vechi)})` : "") + "."
+      : `Șters: orele pentru ${r.nr} din ${ro(r.data)}.`);
+    nr.value = ""; ore.value = ""; obs.value = ""; nr.focus();
+    deseneazaLista(await api("ore_utilaje/ultimele"));
+    if (dupa) await dupa();
+  }); } },
+    camp("Utilaj", nr), camp("Data în care a lucrat", data), camp("Ore de funcționare", ore), camp("Observații", obs),
+    h("button", { class: "principal" }, "Salvează orele"));
+  return h("div", { class: "card" }, h("h2", {}, "Ore de funcționare utilaje"),
+    h("p", {}, "Alege utilajul, ziua și câte ore a funcționat. Dacă pentru aceeași zi există deja ore, se înlocuiesc. Lasă orele 0 ca să ștergi ziua. Totalurile se văd în „Pontaj utilaje”."),
+    lista("l-utilaje-ore", utilaje.map(u => [u.nr, [u.tip, u.coloana ? "col. " + u.coloana : ""].filter(Boolean).join(" · ")])),
+    form, h("h3", {}, "Ultimele introduse"), ultimeleDiv);
+}
+
 const PAGINI = {
   tablou: ["Tablou", async () => {
     const t = await api("tablou");
@@ -204,7 +236,7 @@ const PAGINI = {
       h("p", {}, "Poți alege mai multe fișiere deodată. Programul recunoaște singur ce este fiecare (utilaje, șoferi, registru de mișcare); ce nu recunoaște citește Asistentul AI, fără să modifici fișierul. Verifică ce a găsit și apasă „Importă”: ordinea corectă o pune programul."),
       h("p", {}, "Fișierele cunoscute trec gratuit: sunt verificate doar cu regulile programului. Asistentul AI verifică automat numai fișierele noi, citite de el, iar după import programul ține minte formatul lor, ca data viitoare să le citească singur."),
       h("p", {}, "Nimic nu se salvează până nu apeși „Importă”. La un reimport pentru aceeași dată, tură și coloană, rândurile vechi trec în arhivă (Istoric importuri).")),
-    zona, h("div", { class: "bara" }, importa), rezumat, formate];
+    zona, h("div", { class: "bara" }, importa), rezumat, await cardOreUtilaje(), formate];
   }],
 
   registru: ["Registru mișcare", async () => {
@@ -303,6 +335,61 @@ const PAGINI = {
       h("button", { class: "principal", onclick: () => editeazaPersoana({}) }, "+ Persoană nouă")),
       h("p", {}, "Verde = X din registru · Albastru = bifă manuală (clic pe celulă) · Roșu = ture lipite fără odihnă (I și III din aceeași zi, sau noaptea urmată de ziua următoare)."),
       conflicte.length ? alerte(conflicte) : null, zona];
+  }],
+
+  ore_utilaje: ["Pontaj utilaje", async () => {
+    const s = await api("setari");
+    const luni = [];
+    for (let d = new Date(s.sezon_start.slice(0, 7) + "-01T12:00:00Z"); d.toISOString().slice(0, 7) <= s.sezon_sfarsit.slice(0, 7); d.setUTCMonth(d.getUTCMonth() + 1))
+      luni.push(d.toISOString().slice(0, 7));
+    if (!luni.includes(stare.lunaU)) {
+      const azi = new Date().toISOString().slice(0, 7);
+      stare.lunaU = luni.includes(azi) ? azi : luni[0];
+    }
+    const [an, l] = stare.lunaU.split("-").map(Number);
+    let a = `${stare.lunaU}-01`, b = `${stare.lunaU}-${new Date(Date.UTC(an, l, 0)).getUTCDate()}`;
+    if (a < s.sezon_start) a = s.sezon_start;
+    if (b > s.sezon_sfarsit) b = s.sezon_sfarsit;
+    const p = await api(`ore_utilaje?start=${a}&sfarsit=${b}`);
+    const cauta = intrare("cauta", stare.cautaU || "", { placeholder: "caută număr…" });
+    const col = alege("col", [["", "toate"], ...[...new Set(p.utilaje.map(x => x.coloana).filter(Boolean))].sort()], stare.colU || "");
+    const doar = h("input", { type: "checkbox", checked: stare.doarU !== false });
+    const zona = h("div", {});
+    const editeaza = (u, z) => incearca(async () => {
+      const v = prompt(`Ore de funcționare pentru ${u.nr} pe ${ro(z)} (gol sau 0 = șterge):`, oreRo(u.ore[z]));
+      if (v === null) return;
+      await api("ore_utilaje/salveaza", { nr: u.nr, data: z, ore: v });
+      await arata();
+    });
+    const deseneaza = () => {
+      stare.cautaU = cauta.value; stare.colU = col.value; stare.doarU = doar.checked;
+      const q = cauta.value.replace(/[\s-]/g, "").toUpperCase();
+      const vizibili = p.utilaje.filter(x => x.nr.replace(/[\s-]/g, "").toUpperCase().includes(q) && (!col.value || x.coloana === col.value) && (!doar.checked || x.total));
+      const totalVizibil = vizibili.reduce((t, x) => t + x.total, 0);
+      zona.replaceChildren(h("div", { class: "tabel" }, h("table", { class: "pontaj" },
+        h("thead", {}, h("tr", {}, h("th", { class: "fix" }, "Utilaj"), ["Tip", "Col.", "Total ore"].map(t => h("th", {}, t)),
+          p.zile.map(z => h("th", {}, `${z.slice(8)}.${z.slice(5, 7)}`)))),
+        h("tbody", {}, vizibili.length ? vizibili.map(x => h("tr", {},
+          h("td", { class: "fix" }, x.nr, x.lipsa ? h("span", { class: "eticheta rosu" }, "nu e în centralizator") : null),
+          h("td", {}, x.tip), h("td", {}, x.coloana), h("td", {}, h("b", {}, oreRo(x.total) || "0")),
+          p.zile.map(z => h("td", { class: "x" + (x.ore[z] ? " R" : ""), title: "clic pentru a modifica", onclick: () => editeaza(x, z) }, oreRo(x.ore[z])))))
+          : h("tr", {}, h("td", { colspan: 4 + p.zile.length }, doar.checked ? "Niciun utilaj cu ore în această lună. Debifează „doar cu ore” ca să vezi toate utilajele." : "Niciun utilaj."))),
+        h("tfoot", {}, h("tr", {}, h("th", { class: "fix" }, "TOTAL"), h("th", {}), h("th", {}), h("th", {}, oreRo(totalVizibil) || "0"),
+          p.zile.map(z => h("th", {}, oreRo(vizibili.reduce((t, x) => t + (x.ore[z] || 0), 0)))))))));
+    };
+    for (const e of [cauta, col, doar]) e.addEventListener("input", deseneaza);
+    deseneaza();
+    const cuOre = p.utilaje.filter(x => x.total).length;
+    return [await cardOreUtilaje(arata),
+      h("div", { class: "card" }, h("h2", {}, "Pontaj utilaje – ore de funcționare"),
+        h("div", { class: "statistici" }, h("div", {}, h("b", {}, oreRo(p.total) || "0"), "ore în luna aleasă"),
+          h("div", {}, h("b", {}, cuOre), "utilaje cu ore"),
+          h("div", {}, h("b", {}, cuOre ? oreRo(p.total / cuOre) : "0"), "ore în medie pe utilaj")),
+        h("div", { class: "bara" },
+          camp("Luna", h("select", { onchange: e => { stare.lunaU = e.target.value; arata(); } }, luni.map(m => h("option", { value: m, selected: m === stare.lunaU }, m.split("-").reverse().join("."))))),
+          camp("Număr", cauta), camp("Coloana", col), h("label", { class: "bifa" }, doar, "doar cu ore")),
+        h("p", {}, "Fiecare celulă arată orele din ziua respectivă; clic pe celulă ca să le modifici. Totalul pe utilaj este în coloana „Total ore”, totalul pe zi în ultimul rând. La Export, orele apar în foaia „Ore utilaje”."),
+        zona)];
   }],
 
   personal: ["Personal", async () => {

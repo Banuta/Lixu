@@ -16,6 +16,7 @@ import db
 import exporter
 import fise
 import importer
+import ore_utilaje
 import pontaj
 import validare
 import xlsx
@@ -116,6 +117,10 @@ def api_get(con, cale, q):
         return [dict(r) for r in con.execute("SELECT * FROM utilaje ORDER BY ordine=0, ordine, rowid")]
     if cale == "pontaj":
         return pontaj.calculeaza(con, q["start"], q["sfarsit"])
+    if cale == "ore_utilaje":
+        return ore_utilaje.calculeaza(con, q["start"], q["sfarsit"])
+    if cale == "ore_utilaje/ultimele":
+        return ore_utilaje.ultimele(con)
     if cale in fise.TABELE:
         return fise.lista(con, cale, 1 if q.get("arhivat") == "1" else 0)
     if cale == "setari":
@@ -128,6 +133,11 @@ def api_get(con, cale, q):
 # ---------------------------------------------------------------- POST
 
 def api_post(con, cale, d):
+    if cale == "ore_utilaje/salveaza":
+        try:
+            return ore_utilaje.salveaza(con, d)
+        except ValueError as e:
+            raise Refuz(str(e)) from None
     if cale in ("import/confirma", "import/verifica"):
         if d.get("token") not in IMPORTURI:
             raise Refuz("Analiza a expirat. Incarcati din nou fisierul.")

@@ -23,6 +23,11 @@ Se deschide http://127.0.0.1:8765 (accesibilă numai de pe acest calculator).
 4. **Registru mișcare** / **Pontaj**: corectează alertele (sau întreabă Asistentul AI).
 5. **Export**.
 
+## Ore de funcționare utilaje
+* În **Import** (și în **Pontaj utilaje**) există căsuța „Ore de funcționare utilaje”: alegi utilajul, data în care a lucrat și orele (`8`, `8,5` sau `8:30`), apoi **Salvează orele**. Pentru aceeași zi, o nouă valoare o înlocuiește pe cea veche; `0` șterge ziua.
+* **Pontaj utilaje**: tabel pe lună cu orele fiecărui utilaj pe fiecare zi, **total pe utilaj**, total pe zi și total general. Clic pe o celulă pentru corectură.
+* La **Export** orele apar în foaia „Ore utilaje”, cu formule de total.
+
 ## Reguli
 | Verificare | Tip |
 |---|---|

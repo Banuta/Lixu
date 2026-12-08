@@ -100,3 +100,5 @@ td.note { white-space:normal; min-width:260px; font-size:12px; }
 #ai details { padding:0 12px 10px; font-size:13px; }
 #ai details .formular { margin-top:8px; }
 .card.importat { border-color:#7bb661; background:#f6fbf3; }
+table.pontaj tfoot th { background:#eef2f6; text-align:center; }
+table.pontaj tfoot th.fix { text-align:left; }

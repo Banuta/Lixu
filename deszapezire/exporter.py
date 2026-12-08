@@ -1,5 +1,6 @@
 """Export Excel final: sinteza, registrul pe luni (formatul foii 'nov'), pontaj, verificari."""
 import db
+import ore_utilaje
 import pontaj
 import validare
 from xlsx import Sheet, col_letter, write_workbook
@@ -135,6 +136,8 @@ def construieste(con):
         nume = LUNI[luna - 1] + (f" {an}" if mai_multi_ani else "")
         sheets.append(_registru(nume, lista, erori, avert))
     sheets.append(_pontaj(con))
+    if con.execute("SELECT 1 FROM ore_utilaje LIMIT 1").fetchone():
+        sheets.append(ore_utilaje.foaie_export(con))
     if probleme:
         v = Sheet("Verificari")
         v.widths = {1: 14, 2: 110}
