@@ -1,0 +1,12 @@
+services:
+  calendar-concedii:
+    build: .
+    container_name: calendar-concedii
+    restart: unless-stopped
+    environment:
+      DATA_DIR: /app/data
+      APP_LABEL: PRODUCȚIE
+    ports:
+      - "8088:5000"
+    volumes:
+      - ./data:/app/data

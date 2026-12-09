@@ -4,3 +4,6 @@ build/
 dist/
 *.egg-info/
 .venv/
+
+# Concedii: datele angajaților nu intră în git
+Concedii/data/
