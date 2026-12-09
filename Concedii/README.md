@@ -16,12 +16,9 @@ La introducerea unei cereri se completează manual numele persoanei. Cererea ră
 
 ## Instalare pe Synology
 
-Sunt două arhive separate, fiecare cu un singur fișier `compose.yml`:
+Arhiva `Concedii.zip` conține folderul `Concedii` cu un singur fișier `compose.yml` (container `calendar-concedii`, port `8088`).
 
-- `Concedii-Test.zip` — TEST, container `calendar-concedii-test`, port `8089`.
-- `Concedii-Lucru.zip` — varianta de lucru, container `calendar-concedii`, port `8088`.
-
-Extrage fiecare arhivă într-un folder separat. În **Container Manager → Project → Create**, selectează folderul și `compose.yml`. Datele fiecărei variante rămân în folderul ei `data`. La actualizare, înlocuiește fișierele aplicației și păstrează `data`.
+Extrage arhiva pe Synology. În **Container Manager → Project → Create**, selectează folderul și `compose.yml`. Datele rămân în folderul `data`. La actualizare, înlocuiește fișierele aplicației și păstrează `data`.
 
 ## Utilizare
 
@@ -36,7 +33,7 @@ Extrage fiecare arhivă într-un folder separat. În **Container Manager → Pro
 
 ## Date și backup
 
-Baza activă este `data/concedii.sqlite3`. Copiile făcute automat înainte de import sunt în `data/backups/`. Folderul `data` este montat persistent în container; repornirea aplicației nu șterge datele. Păstrează separat bazele TEST și varianta de lucru.
+Baza activă este `data/concedii.sqlite3`. Copiile făcute automat înainte de import sunt în `data/backups/`. Folderul `data` este montat persistent în container; repornirea aplicației nu șterge datele.
 
 La prima pornire după actualizare, conturile de logare vechi sunt șterse. Angajații, echipele, soldurile, concediile și istoricul rămân păstrate.
 
