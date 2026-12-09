@@ -36,12 +36,17 @@ _STARE_LOCK = threading.Lock()
 
 # ---------------------------------------------------------------- setari
 
+def _masca(cheie):
+    """Începutul și sfârșitul cheii, ca în lista de chei din contul Anthropic (ex. sk-ant-api03-AbCd…wxyz)."""
+    return cheie[:17] + "…" + cheie[-4:] if len(cheie) > 30 else "…" + cheie[-4:]
+
+
 def setari(con):
     cheie = db.setare(con, "ai_cheie")
     model = db.setare(con, "ai_model") or MODEL_IMPLICIT
     return {"model": model if model in MODELE else MODEL_IMPLICIT,
             "are_cheie": bool(cheie or os.environ.get("ANTHROPIC_API_KEY")),
-            "cheie_mascata": ("…" + cheie[-4:]) if cheie else ("din ANTHROPIC_API_KEY" if os.environ.get("ANTHROPIC_API_KEY") else ""),
+            "cheie_mascata": _masca(cheie) if cheie else ("din ANTHROPIC_API_KEY" if os.environ.get("ANTHROPIC_API_KEY") else ""),
             "modele": [{"id": k, "eticheta": v[0], "pret": list(v[1:5]),
                         "pret_lung": list(v[5]) if len(v) > 5 else None} for k, v in MODELE.items()],
             "sdk_instalat": _sdk() is not None}
