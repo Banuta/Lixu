@@ -8,11 +8,11 @@ Aplicație web în Python pentru vizualizarea și planificarea concediilor, preg
 - CO este singurul tip care scade din sold. Medicalul, fără plată, Remote și alte absențe se văd separat.
 - Soldul inițial folosește totalul CO din foaia „Total”: 1.001,5 zile consumate și 502,5 rămase. Corecțiile Excel rămân aplicate calculului soldului, dar nu apar lângă numele angajaților.
 
-## Acces și cereri
+## Acces și concedii
 
-Aplicația nu are pagină de logare și nu folosește conturi sau parole. Oricine ajunge la aplicație poate vedea și modifica toate echipele, angajații, soldurile și concediile. Nu există separare între drepturile managerilor și ale administratorilor.
+Aplicația nu are pagină de logare și nu folosește conturi sau parole. Oricine ajunge la aplicație poate vedea și modifica toate echipele, angajații, soldurile și concediile.
 
-La introducerea unei cereri se completează manual numele persoanei. Cererea rămâne în așteptare până când cineva o aprobă sau o respinge; numele persoanei care aprobă ori respinge se completează manual. Numele introduse nu sunt verificate de aplicație. Doar concediile aprobate intră în sold și în raportul contabil.
+Nu mai există cereri și aprobări. Un concediu adăugat, cu numele persoanei care îl introduce, intră direct în calendar, în sold și în raportul contabil.
 
 ## Instalare pe Synology
 
@@ -24,7 +24,8 @@ Extrage arhiva pe Synology. În **Container Manager → Project → Create**, se
 
 - **Privire de ansamblu** arată angajații, zilele acordate, CO consumat și soldul rămas. Medicalele și Remote apar separat.
 - **Calendar** afișează toate tipurile de absență. Weekendurile și sărbătorile legale din România sunt blocate; într-un interval, zilele nelucrătoare sunt omise automat.
-- Cererile noi se trimit în așteptare. La aprobare, concediul apare în calendar și doar zilele CO se scad din sold. Cererile respinse rămân în istoric.
+- **Concedii** este lista tuturor concediilor, în ordinea în care au fost introduse. Se poate filtra după angajat, tip și proveniență (aplicație sau import Excel) și se poate inversa ordinea. Fiecare rând se poate șterge. Zilele din Excel nu au dată de introducere și apar înaintea celor introduse în aplicație.
+- **PDF angajați** descarcă un singur PDF pentru unul, mai mulți sau toți angajații. Fiecare are o pagină cu soldul CO, celelalte absențe, concediile din an și loc de semnătură. Pe fiecare rând din listă, butonul **PDF** descarcă direct fișa acelui angajat.
 - **Raport lunar** pornește pe luna curentă și permite selectarea altei luni sau a altui an. Descarcă raportul ca Excel `.xlsx` sau tipărește-l ca PDF.
 - Din lista de angajați se pot adăuga, modifica sau elimina angajați și solduri.
 - **Importă Excel** (pagina Angajați) citește workbook-ul „Concedii <an>.xlsx”: foaia Total și cele 12 foi lunare. **Verifică** arată ce se schimbă: zile acordate, zile adăugate, modificate sau scoase și ajustări. **Importă** aplică modificările. Zilele venite din Excel pentru acel an sunt înlocuite cu cele din fișier. Zilele introduse sau aprobate în aplicație rămân neatinse. Înainte de import se face automat o copie a bazei în `data/backups/`.
@@ -41,5 +42,5 @@ La prima pornire după actualizare, conturile de logare vechi sunt șterse. Anga
 
 1. Descarcă un backup din aplicație.
 2. Oprește proiectul în Container Manager.
-3. Copiază peste fișierele vechi: `app.py`, `excel_import.py` (nou), `Dockerfile`, `templates/`, `static/`, `README.md`. Nu atinge `data/` și `compose.yml`.
+3. Copiază peste folderul existent conținutul arhivei (`app.py`, `excel_import.py`, `pdf_export.py`, `fonts/`, `Dockerfile`, `requirements.txt`, `templates/`, `static/`, `README.md`). Baza din `data/` nu este în arhivă, deci rămâne neatinsă.
 4. În Container Manager, la proiect: **Build** (imaginea trebuie refăcută), apoi pornește-l.

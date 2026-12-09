@@ -11,7 +11,7 @@
   const now = new Date();
   const years = [...new Set([2026, now.getFullYear() - 1, now.getFullYear(), now.getFullYear() + 1, now.getFullYear() + 2, now.getFullYear() + 3, now.getFullYear() + 4])].sort((a, b) => a - b);
   const isAdmin = true;
-  const state = { openingYear: now.getFullYear() + 1, opening: null, year: now.getFullYear(), month: now.getMonth() + 1, reportYear: now.getFullYear(), reportMonth: now.getMonth() + 1, view: 'dashboard', employees: [], events: [], blockedDates: [], teams: [], requests: [], toastTimer: null };
+  const state = { entries: [], pdfSelected: new Set(), openingYear: now.getFullYear() + 1, opening: null, year: now.getFullYear(), month: now.getMonth() + 1, reportYear: now.getFullYear(), reportMonth: now.getMonth() + 1, view: 'dashboard', employees: [], events: [], blockedDates: [], teams: [], requests: [], toastTimer: null };
 
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -52,7 +52,7 @@
     return payload;
   }
   function fillYears() {
-    ['#year-select', '#calendar-year', '#employee-year', '#employee-form-year', '#report-year', '#opening-year', '#import-year'].forEach(selector => {
+    ['#year-select', '#calendar-year', '#employee-year', '#employee-form-year', '#report-year', '#opening-year', '#import-year', '#entries-year', '#pdf-year'].forEach(selector => {
       const select = $(selector);
       if (!select) return;
       select.innerHTML = years.map(year => `<option value="${year}">${year}</option>`).join('');
@@ -66,7 +66,7 @@
     select.value = String(state.reportMonth);
   }
   function syncYears() {
-    ['#year-select', '#calendar-year', '#employee-year', '#employee-form-year', '#report-year'].forEach(selector => {
+    ['#year-select', '#calendar-year', '#employee-year', '#employee-form-year', '#report-year', '#entries-year'].forEach(selector => {
       const select = $(selector);
       if (!select) return;
       const selectedYear = selector === '#report-year' ? state.reportYear : state.year;
@@ -135,6 +135,10 @@
     const oldValue = select.value;
     select.innerHTML = state.employees.map(employee => `<option value="${employee.id}">${escapeHtml(employee.name)}</option>`).join('');
     if (state.employees.some(employee => String(employee.id) === oldValue)) select.value = oldValue;
+    const filter = $('#entries-employee');
+    const filterValue = filter.value;
+    filter.innerHTML = '<option value="">Toți angajații</option>' + state.employees.map(employee => `<option value="${employee.id}">${escapeHtml(employee.name)}</option>`).join('');
+    filter.value = state.employees.some(employee => String(employee.id) === filterValue) ? filterValue : '';
   }
   function drawTeamOptions() {
     const options = `<option value="">Fără echipă</option>${state.teams.map(team => `<option value="${team.id}">${escapeHtml(team.name)}</option>`).join('')}`;
@@ -214,18 +218,52 @@
     const [year, month, day] = String(value).split('-');
     return `${day}.${month}.${year}`;
   }
+  function periodText(entry) {
+    const text = entry.start === entry.end ? shortDate(entry.start) : `${shortDate(entry.start)} – ${shortDate(entry.end)}`;
+    return entry.fraction < 1 ? `${text} (½ zi)` : text;
+  }
+  function enteredText(entry) {
+    if (!entry.entered_at) return '<span class="source-tag">Import Excel</span>';
+    const [day, time] = entry.entered_at.split(' ');
+    return `${shortDate(day)}${time ? ` <span class="muted">${time.slice(0, 5)}</span>` : ''}`;
+  }
   async function loadRequests() {
+    const params = new URLSearchParams({ year: String(state.year) });
+    if ($('#entries-employee').value) params.set('employee_id', $('#entries-employee').value);
+    if ($('#entries-type').value) params.set('type', $('#entries-type').value);
+    if ($('#entries-source').value) params.set('source', $('#entries-source').value);
     try {
-      const data = await api('/api/requests');
-      state.requests = data.requests;
-      $('#request-rows').innerHTML = data.requests.map(item => {
-        const dateText = item.dates.length > 1 ? `${shortDate(item.dates[0])} – ${shortDate(item.dates[item.dates.length - 1])}` : shortDate(item.dates[0]);
-        const actions = isAdmin && item.status === 'pending'
-          ? `<div class="account-actions"><button class="inline-edit" data-approve-request="${item.id}" type="button">Aprobă</button><button class="inline-disable danger" data-reject-request="${item.id}" type="button">Respinge</button></div>`
-          : '<span class="muted">—</span>';
-        return `<tr><td>${escapeHtml(shortDate(item.created_at.slice(0, 10)))}</td><td>${escapeHtml(item.employee_name)}</td><td><span class="team-tag">${escapeHtml(item.team_name || 'Nealocat')}</span></td><td>${escapeHtml(item.type_label)}</td><td>${escapeHtml(dateText)}</td><td class="number-cell">${fmt(item.days)}</td><td>${escapeHtml(item.requested_by)}</td><td>${requestStatus(item.status)}${item.decision_note ? `<div class="muted">${escapeHtml(item.decision_note)}</div>` : ''}${item.status === 'approved' ? `<div class="muted">de ${escapeHtml(item.decided_by)}</div>` : ''}</td>${isAdmin ? `<td>${actions}</td>` : ''}</tr>`;
+      const [data, pending] = await Promise.all([api(`/api/leave-entries?${params}`), api('/api/requests')]);
+      const order = $('#entries-order').value;
+      let entries = data.entries;
+      if (order === 'entered-desc') entries = [...entries].reverse();
+      if (order === 'date') entries = [...entries].sort((a, b) => a.start.localeCompare(b.start) || a.name.localeCompare(b.name, 'ro'));
+      state.entries = entries;
+      $('#entries-rows').innerHTML = entries.map((entry, index) => {
+        const type = leaveTypes.find(item => item.key === entry.type) || leaveTypes[4];
+        return `<tr>
+          <td class="number-cell">${index + 1}</td>
+          <td>${enteredText(entry)}</td>
+          <td><div class="employee-name-cell"><span class="table-avatar">${escapeHtml(initials(entry.name))}</span>${escapeHtml(entry.name)}</div></td>
+          <td><span class="team-tag">${escapeHtml(entry.team_name)}</span></td>
+          <td><span class="type-dot" style="--dot:${type.color}"></span>${escapeHtml(type.label)}</td>
+          <td>${escapeHtml(periodText(entry))}</td>
+          <td class="number-cell">${fmt(entry.days)}</td>
+          <td>${escapeHtml(entry.entered_by)}</td>
+          <td class="note-cell" title="${escapeHtml(entry.note)}">${escapeHtml(entry.note) || '<span class="muted">—</span>'}</td>
+          <td><div class="employee-actions"><button class="inline-edit" type="button" data-entry-pdf="${index}">PDF</button><button class="inline-delete" type="button" data-entry-delete="${index}">Șterge</button></div></td>
+        </tr>`;
       }).join('');
-      $('#request-empty').classList.toggle('hidden', data.requests.length > 0);
+      $('#entries-empty').classList.toggle('hidden', entries.length > 0);
+      const total = entries.reduce((sum, entry) => sum + entry.days, 0);
+      $('#entries-count').textContent = `${entries.length} concedii · ${fmt(total)} zile`;
+      const waiting = pending.requests.filter(item => item.status === 'pending');
+      state.requests = waiting;
+      $('#pending-panel').classList.toggle('hidden', waiting.length === 0);
+      $('#pending-rows').innerHTML = waiting.map(item => {
+        const dateText = item.dates.length > 1 ? `${shortDate(item.dates[0])} – ${shortDate(item.dates[item.dates.length - 1])}` : shortDate(item.dates[0]);
+        return `<tr><td>${escapeHtml(shortDate(item.created_at.slice(0, 10)))}</td><td>${escapeHtml(item.employee_name)}</td><td>${escapeHtml(item.type_label)}</td><td>${escapeHtml(dateText)}</td><td class="number-cell">${fmt(item.days)}</td><td>${escapeHtml(item.requested_by)}</td><td><div class="account-actions"><button class="inline-edit" data-approve-request="${item.id}" type="button">Adaugă în calendar</button><button class="inline-disable danger" data-reject-request="${item.id}" type="button">Șterge</button></div></td></tr>`;
+      }).join('');
     } catch (error) { showToast(error.message, true); }
   }
   function drawCalendar(events) {
@@ -275,7 +313,7 @@
     state.view = view;
     $$('.view-section').forEach(section => section.classList.toggle('active', section.id === `view-${view}`));
     $$('.nav-item[data-view]').forEach(button => button.classList.toggle('active', button.dataset.view === view));
-    const titles = { dashboard: 'Privire de ansamblu', calendar: 'Calendar', report: 'Raport lunar', requests: 'Cereri de concediu', employees: 'Angajați', opening: 'Sold an nou' };
+    const titles = { dashboard: 'Privire de ansamblu', calendar: 'Calendar', report: 'Raport lunar', requests: 'Concedii', employees: 'Angajați', opening: 'Sold an nou' };
     $('#page-title').textContent = titles[view] || titles.dashboard;
     if (view === 'calendar') loadCalendar();
     if (view === 'report') loadReport();
@@ -326,6 +364,7 @@
     loadSummary();
     if (state.view === 'calendar') loadCalendar();
     if (state.view === 'report') loadReport();
+    if (state.view === 'requests') loadRequests();
   }
 
   $$('.nav-item[data-view]').forEach(button => button.addEventListener('click', () => setView(button.dataset.view)));
@@ -333,7 +372,7 @@
     event.preventDefault();
     setView(link.dataset.goto);
   }));
-  ['#year-select', '#calendar-year', '#employee-year'].forEach(selector => $(selector).addEventListener('change', event => syncCalendarYear(event.target.value)));
+  ['#year-select', '#calendar-year', '#employee-year', '#entries-year'].forEach(selector => $(selector).addEventListener('change', event => syncCalendarYear(event.target.value)));
   $('#report-year').addEventListener('change', event => {
     state.reportYear = Number(event.target.value);
     loadReport();
@@ -411,9 +450,7 @@
       const result = await api('/api/leave', { method: 'POST', body });
       closeDialog('leave-dialog');
       const excluded = result.excluded ? ` ${result.excluded} ${result.excluded === 1 ? 'zi nelucrătoare a fost omisă' : 'zile nelucrătoare au fost omise'}.` : '';
-      const message = result.status === 'pending'
-        ? `Cererea pentru ${result.created} ${result.created === 1 ? 'zi a fost trimisă' : 'zile a fost trimisă'} pentru aprobare. Soldul se actualizează după aprobare.`
-        : `${result.created} ${result.created === 1 ? 'zi a fost adăugată' : 'zile au fost adăugate'} în calendar ca aprobate.`;
+      const message = `${result.created} ${result.created === 1 ? 'zi a fost adăugată' : 'zile au fost adăugate'} în calendar.`;
       showToast(`${message}${excluded}`);
       await Promise.all([loadSummary(), loadCalendar()]);
       if (state.view === 'requests') loadRequests();
@@ -462,8 +499,64 @@
     if (employee) openEmployeeDialog(employee);
   });
 
-  $('#refresh-requests')?.addEventListener('click', loadRequests);
-  $('#request-rows')?.addEventListener('click', async event => {
+  ['#entries-employee', '#entries-type', '#entries-source', '#entries-order'].forEach(selector => $(selector).addEventListener('change', loadRequests));
+  $('#entries-add').addEventListener('click', () => {
+    openLeaveDialog(isoDate(state.year, now.getFullYear() === state.year ? now.getMonth() + 1 : 1, now.getFullYear() === state.year ? now.getDate() : 1));
+    if ($('#entries-employee').value) $('#leave-employee').value = $('#entries-employee').value;
+  });
+  $('#entries-rows').addEventListener('click', async event => {
+    const pdfButton = event.target.closest('[data-entry-pdf]');
+    if (pdfButton) {
+      const entry = state.entries[Number(pdfButton.dataset.entryPdf)];
+      if (entry) window.location.href = `/export-concedii.pdf?year=${state.year}&ids=${entry.employee_id}`;
+      return;
+    }
+    const deleteButton = event.target.closest('[data-entry-delete]');
+    if (!deleteButton) return;
+    const entry = state.entries[Number(deleteButton.dataset.entryDelete)];
+    if (!entry) return;
+    if (!window.confirm(`Ștergi ${entry.label} pentru ${entry.name}, ${periodText(entry)} (${fmt(entry.days)} zile)?`)) return;
+    try {
+      await api('/api/leave-entries/delete', { method: 'POST', body: { employee_id: entry.employee_id, dates: entry.dates, entry_id: entry.entry_id } });
+      showToast('Concediul a fost șters din calendar.');
+      await Promise.all([loadRequests(), loadSummary()]);
+    } catch (error) { showToast(error.message, true); }
+  });
+
+  // ---- PDF pentru unul sau mai mulți angajați ----
+  function drawPdfList() {
+    const query = ($('#pdf-search').value || '').trim().toLocaleLowerCase('ro-RO');
+    const rows = state.employees.filter(employee => employee.name.toLocaleLowerCase('ro-RO').includes(query));
+    $('#pdf-list').innerHTML = rows.map(employee => `<label><input type="checkbox" value="${employee.id}" ${state.pdfSelected.has(employee.id) ? 'checked' : ''}>${escapeHtml(employee.name)}<span class="muted">${escapeHtml(employee.team_name || '')}</span></label>`).join('') || '<p class="muted">Niciun angajat găsit.</p>';
+    $('#pdf-count').textContent = `${state.pdfSelected.size} selectați`;
+  }
+  $('#pdf-open').addEventListener('click', () => {
+    state.pdfSelected = new Set($('#entries-employee').value ? [Number($('#entries-employee').value)] : []);
+    $('#pdf-search').value = '';
+    $('#pdf-year').value = String(state.year);
+    drawPdfList();
+    openDialog('pdf-dialog');
+  });
+  $('#pdf-search').addEventListener('input', drawPdfList);
+  $('#pdf-list').addEventListener('change', event => {
+    const box = event.target.closest('input[type="checkbox"]');
+    if (!box) return;
+    if (box.checked) state.pdfSelected.add(Number(box.value)); else state.pdfSelected.delete(Number(box.value));
+    $('#pdf-count').textContent = `${state.pdfSelected.size} selectați`;
+  });
+  $('#pdf-all').addEventListener('click', () => {
+    const query = ($('#pdf-search').value || '').trim().toLocaleLowerCase('ro-RO');
+    state.employees.filter(employee => employee.name.toLocaleLowerCase('ro-RO').includes(query)).forEach(employee => state.pdfSelected.add(employee.id));
+    drawPdfList();
+  });
+  $('#pdf-none').addEventListener('click', () => { state.pdfSelected.clear(); drawPdfList(); });
+  $('#pdf-download').addEventListener('click', () => {
+    if (!state.pdfSelected.size) { showToast('Alege cel puțin un angajat.', true); return; }
+    const ids = state.employees.filter(employee => state.pdfSelected.has(employee.id)).map(employee => employee.id);
+    window.location.href = `/export-concedii.pdf?year=${$('#pdf-year').value}&ids=${ids.join(',')}`;
+    closeDialog('pdf-dialog');
+  });
+  $('#pending-rows')?.addEventListener('click', async event => {
     const approveButton = event.target.closest('[data-approve-request]');
     const rejectButton = event.target.closest('[data-reject-request]');
     if (!approveButton && !rejectButton) return;
@@ -472,18 +565,15 @@
     if (!requestRow) return;
     try {
       if (approveButton) {
-        if (!window.confirm(`Aprobi cererea pentru ${requestRow.employee_name}? Dacă tipul este CO, zilele vor fi scăzute din sold.`)) return;
-        const approvedBy = window.prompt('Numele persoanei care aprobă cererea:');
+        const approvedBy = window.prompt(`Adaugi în calendar concediul lui ${requestRow.employee_name}? Scrie numele tău:`);
         if (!approvedBy?.trim()) return;
         await api(`/api/requests/${requestId}/approve`, { method: 'POST', body: { approved_by: approvedBy.trim() } });
-        showToast('Cererea a fost aprobată. Soldurile și raportul au fost actualizate.');
+        showToast('Concediul a fost adăugat în calendar.');
       } else {
-        const reason = window.prompt('Motivul respingerii (opțional):', '');
-        if (reason === null) return;
-        const decidedBy = window.prompt('Numele persoanei care respinge cererea:');
+        const decidedBy = window.prompt(`Ștergi cererea lui ${requestRow.employee_name}? Scrie numele tău:`);
         if (!decidedBy?.trim()) return;
-        await api(`/api/requests/${requestId}/reject`, { method: 'POST', body: { reason, decided_by: decidedBy.trim() } });
-        showToast('Cererea a fost respinsă. Soldul nu a fost modificat.');
+        await api(`/api/requests/${requestId}/reject`, { method: 'POST', body: { reason: 'Ștearsă', decided_by: decidedBy.trim() } });
+        showToast('Cererea a fost ștearsă. Soldul nu a fost modificat.');
       }
       await Promise.all([loadRequests(), loadSummary(), loadCalendar()]);
       if (state.view === 'report') await loadReport();

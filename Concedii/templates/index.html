@@ -20,7 +20,7 @@
         <button class="nav-item active" data-view="dashboard"><span class="nav-icon">▦</span> Privire de ansamblu</button>
         <button class="nav-item" data-view="calendar"><span class="nav-icon">▣</span> Calendar</button>
         <button class="nav-item" data-view="report"><span class="nav-icon">▤</span> Raport lunar</button>
-        <button class="nav-item" data-view="requests"><span class="nav-icon">✓</span> Cereri concediu</button>
+        <button class="nav-item" data-view="requests"><span class="nav-icon">✓</span> Concedii</button>
         <button class="nav-item" data-view="employees"><span class="nav-icon">♙</span> Angajați</button>
         <button class="nav-item" data-view="opening"><span class="nav-icon">↻</span> Sold an nou</button>
       </nav>
@@ -84,13 +84,23 @@
 
         <section class="view-section" id="view-requests">
           <div class="page-heading">
-            <div><p class="eyebrow">APROBARE CERERI</p><h1>Cereri de concediu</h1><p class="muted">Cererea rămâne în așteptare și nu scade soldul până la aprobare. Accesul nu este restricționat pe roluri; numele persoanei care introduce și aprobă se completează manual.</p></div>
-            <div class="heading-actions"><button class="button button-light" id="refresh-requests">Reîncarcă</button></div>
+            <div><p class="eyebrow">EVIDENȚĂ</p><h1>Concedii</h1><p class="muted">Toate concediile, în ordinea în care au fost introduse. Un concediu adăugat intră direct în calendar și în sold.</p></div>
+            <div class="heading-actions"><label for="entries-year" class="select-label">AN</label><select id="entries-year" class="year-select" aria-label="Anul"></select><button class="button button-light" id="pdf-open" type="button">↓ PDF angajați</button><button class="button button-primary" id="entries-add" type="button"><span class="button-plus">+</span> Adaugă concediu</button></div>
           </div>
+          <section class="panel employees-panel hidden" id="pending-panel">
+            <div class="panel-heading"><div><h2>Cereri vechi rămase în așteptare</h2><p class="muted">Au fost trimise înainte de renunțarea la aprobări. Adaugă-le în calendar sau șterge-le.</p></div></div>
+            <div class="table-scroll"><table class="data-table"><thead><tr><th>TRIMISĂ LA</th><th>ANGAJAT</th><th>TIP</th><th>PERIOADĂ</th><th>ZILE</th><th>INTRODUSĂ DE</th><th>ACȚIUNI</th></tr></thead><tbody id="pending-rows"></tbody></table></div>
+          </section>
           <section class="panel employees-panel">
-            <div class="panel-heading"><div><h2>Solicitări</h2><p class="muted">Cererea în așteptare nu apare ca zi aprobată și nu scade soldul.</p></div></div>
-            <div class="table-scroll"><table class="data-table"><thead><tr><th>TRIMISĂ LA</th><th>ANGAJAT</th><th>ECHIPĂ</th><th>TIP</th><th>PERIOADĂ</th><th>ZILE</th><th>INTRODUSĂ DE</th><th>STARE</th><th>ACȚIUNI</th></tr></thead><tbody id="request-rows"></tbody></table></div>
-            <div class="empty-state hidden" id="request-empty">Nu există cereri.</div>
+            <div class="entries-filters">
+              <label class="form-field">Angajat<select id="entries-employee"><option value="">Toți angajații</option></select></label>
+              <label class="form-field">Tip<select id="entries-type"><option value="">Toate tipurile</option>{% for key, item in leave_types.items() %}<option value="{{ key }}">{{ item.label }}</option>{% endfor %}</select></label>
+              <label class="form-field">Proveniență<select id="entries-source"><option value="">Toate</option><option value="app">Introduse în aplicație</option><option value="excel">Din importul Excel</option></select></label>
+              <label class="form-field">Ordine<select id="entries-order"><option value="entered">Cum au fost introduse (vechi → noi)</option><option value="entered-desc">Cum au fost introduse (noi → vechi)</option><option value="date">După data concediului</option></select></label>
+            </div>
+            <div class="table-scroll"><table class="data-table entries-table"><thead><tr><th>NR.</th><th>INTRODUS LA</th><th>ANGAJAT</th><th>ECHIPĂ</th><th>TIP</th><th>PERIOADĂ</th><th>ZILE</th><th>INTRODUS DE</th><th>OBSERVAȚIE</th><th>ACȚIUNI</th></tr></thead><tbody id="entries-rows"></tbody></table></div>
+            <div class="empty-state hidden" id="entries-empty">Nu există concedii pentru filtrele alese.</div>
+            <div class="table-footer"><span id="entries-count"></span><span>Zilele din importul Excel nu au dată de introducere: apar înaintea celor introduse în aplicație, după data concediului.</span></div>
           </section>
         </section>
 
@@ -154,7 +164,7 @@
 
   <dialog class="modal" id="leave-dialog">
     <form id="leave-form" method="dialog">
-      <div class="modal-heading"><div><p class="eyebrow">PLANIFICARE</p><h2>Cere concediu</h2><p class="muted">Alege angajatul, perioada și tipul absenței.</p><p class="form-help">Cererea trebuie aprobată. Zilele CO se scad din sold numai după aprobare.</p></div><button class="icon-button modal-close" type="button" data-close="leave-dialog" aria-label="Închide">×</button></div>
+      <div class="modal-heading"><div><p class="eyebrow">PLANIFICARE</p><h2>Adaugă concediu</h2><p class="muted">Alege angajatul, perioada și tipul absenței.</p><p class="form-help">Concediul intră direct în calendar. Zilele CO se scad imediat din sold.</p></div><button class="icon-button modal-close" type="button" data-close="leave-dialog" aria-label="Închide">×</button></div>
       <div class="form-grid">
         <label class="form-field span-2">Angajat<select name="employee_id" id="leave-employee" required></select></label>
         <label class="form-field span-2">Introdus de<input type="text" name="entered_by" id="leave-entered-by" maxlength="120" required placeholder="Numele persoanei care înregistrează"></label>
@@ -165,7 +175,7 @@
         <label class="form-field span-2">Observație <span class="optional">(opțional)</span><input type="text" name="note" id="leave-note" maxlength="250" placeholder="Detalii scurte"></label>
         <p class="form-help span-2">Weekendurile și sărbătorile legale nu pot fi selectate. Într-un interval, aceste zile sunt omise automat.</p>
       </div>
-      <div class="modal-foot"><p>Weekendurile și sărbătorile legale sunt sărite automat.</p><div><button class="button button-light" type="button" data-close="leave-dialog">Renunță</button><button class="button button-primary" type="submit">Trimite cererea</button></div></div>
+      <div class="modal-foot"><p>Weekendurile și sărbătorile legale sunt sărite automat.</p><div><button class="button button-light" type="button" data-close="leave-dialog">Renunță</button><button class="button button-primary" type="submit">Adaugă</button></div></div>
     </form>
   </dialog>
 
@@ -188,6 +198,19 @@
       </div>
       <div id="import-result" class="import-result hidden"></div>
       <div class="modal-foot"><p>Zilele introduse din aplicație rămân neatinse. Înainte de import se salvează automat o copie a bazei în data/backups.</p><div><button class="button button-light" type="button" data-close="import-dialog">Renunță</button><button class="button button-light" type="button" id="import-preview">Verifică</button><button class="button button-primary" type="button" id="import-apply" disabled>Importă</button></div></div>
+    </form>
+  </dialog>
+
+  <dialog class="modal" id="pdf-dialog">
+    <form id="pdf-form" method="dialog">
+      <div class="modal-heading"><div><p class="eyebrow">PDF</p><h2>Situația concediilor</h2><p class="muted">Alege unul sau mai mulți angajați. Fiecare primește o pagină cu soldul CO, concediile din an și loc de semnătură.</p></div><button class="icon-button modal-close" type="button" data-close="pdf-dialog" aria-label="Închide">×</button></div>
+      <div class="form-grid">
+        <label class="form-field">An<select id="pdf-year"></select></label>
+        <label class="form-field">Caută<input type="search" id="pdf-search" placeholder="Nume angajat…"></label>
+      </div>
+      <div class="pdf-select-tools"><button class="inline-edit" type="button" id="pdf-all">Selectează toți</button><button class="inline-edit" type="button" id="pdf-none">Niciunul</button><span id="pdf-count" class="muted"></span></div>
+      <div class="pdf-list" id="pdf-list"></div>
+      <div class="modal-foot"><p>Se descarcă un singur fișier PDF.</p><div><button class="button button-light" type="button" data-close="pdf-dialog">Renunță</button><button class="button button-primary" type="button" id="pdf-download">↓ Descarcă PDF</button></div></div>
     </form>
   </dialog>
 

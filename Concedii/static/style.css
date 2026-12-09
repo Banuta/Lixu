@@ -413,3 +413,18 @@ h2 { color: #111; font-size: 17px; }
 .import-stats span { padding: 6px 10px; border: 1px solid #e5eaf1; border-radius: 7px; background: #f8fafc; color: #111; font-size: 12px; }
 .import-stats strong { font-weight: 700; }
 .import-done { padding: 10px 12px; border-radius: 8px; color: #1d5b2c; background: #e8f5ec; font-size: 12px; }
+
+/* Lista concediilor */
+.entries-filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+@media (max-width: 900px) { .entries-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.entries-table td.note-cell { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.source-tag { display: inline-block; padding: 1px 6px; border-radius: 9px; color: #555; background: #eef1f5; font-size: 10px; font-weight: 600; }
+.type-dot { display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; background: var(--dot); vertical-align: middle; }
+#pending-panel { margin-bottom: 16px; border-color: #f0c36d; }
+.pdf-select-tools { display: flex; align-items: center; gap: 8px; margin: 12px 0 8px; }
+.pdf-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 12px; max-height: 330px; overflow: auto; padding: 8px; border: 1px solid #e1e7ee; border-radius: 8px; }
+.pdf-list label { display: flex; align-items: center; gap: 8px; padding: 5px 4px; color: #111; font-size: 12px; cursor: pointer; }
+.pdf-list label:hover { background: #f4f8fd; }
+.pdf-list input { width: 15px; height: 15px; accent-color: #3978d1; }
+.pdf-list .muted { margin-left: auto; font-size: 10px; }
+.heading-actions .button { white-space: nowrap; }

@@ -19,6 +19,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
 from excel_import import parse_workbook
+from pdf_export import build_leave_pdf
 
 
 ROOT = Path(__file__).resolve().parent
@@ -161,6 +162,16 @@ def initialize_db() -> None:
         if "created_at" not in leave_columns:
             db.execute("ALTER TABLE leave_days ADD COLUMN created_at TEXT NOT NULL DEFAULT ''")
             db.execute("UPDATE leave_days SET created_at = CURRENT_TIMESTAMP WHERE created_at = ''")
+        if "entry_id" not in leave_columns:
+            # Leagă fiecare zi de înregistrarea (concediul introdus) din care face parte.
+            db.execute("ALTER TABLE leave_days ADD COLUMN entry_id INTEGER REFERENCES leave_requests(id)")
+            for entry in db.execute("SELECT id, employee_id, selected_dates FROM leave_requests WHERE status = 'approved'").fetchall():
+                for day in json.loads(entry["selected_dates"]):
+                    db.execute(
+                        "UPDATE leave_days SET entry_id = ? WHERE employee_id = ? AND leave_date = ? AND entry_id IS NULL AND source != 'excel'",
+                        (entry["id"], entry["employee_id"], day),
+                    )
+        db.execute("CREATE INDEX IF NOT EXISTS ix_leave_entry ON leave_days(entry_id)")
         legacy_users = db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'users'").fetchone()
         if legacy_users:
             db.execute("DELETE FROM users")
@@ -615,10 +626,10 @@ def api_approve_leave_request(request_id: int):
         if conflicts:
             return jsonify({"error": "Nu se poate aproba: angajatul are deja o absență aprobată în aceste date.", "dates": [row[0] for row in conflicts]}), 409
         db.executemany(
-            "INSERT INTO leave_days(employee_id, leave_date, leave_type, fraction, note, source, created_by, approved_by) "
-            "VALUES(?, ?, ?, ?, ?, 'approved-request', ?, ?)",
+            "INSERT INTO leave_days(employee_id, leave_date, leave_type, fraction, note, source, created_by, approved_by, entry_id) "
+            "VALUES(?, ?, ?, ?, ?, 'approved-request', ?, ?, ?)",
             [
-                (request_row["employee_id"], day, request_row["leave_type"], request_row["fraction"], request_row["note"], request_row["requested_by"], approver)
+                (request_row["employee_id"], day, request_row["leave_type"], request_row["fraction"], request_row["note"], request_row["requested_by"], approver, request_id)
                 for day in dates
             ],
         )
@@ -1074,27 +1085,26 @@ def api_create_leave():
         if conflicts:
             return jsonify({"error": "Angajatul are deja concediu sau absență în aceste date.", "dates": [row[0] for row in conflicts]}), 409
         requested_dates = [day.isoformat() for day in dates]
-        pending_rows = db.execute(
-            "SELECT selected_dates FROM leave_requests WHERE employee_id = ? AND status = 'pending'",
-            (employee_id,),
-        ).fetchall()
-        requested_set = set(requested_dates)
-        if any(requested_set.intersection(json.loads(row["selected_dates"])) for row in pending_rows):
-            return json_error("Există deja o cerere în așteptare pentru una sau mai multe dintre aceste date.", 409)
         cursor = db.execute(
-            "INSERT INTO leave_requests(employee_id, start_date, end_date, selected_dates, leave_type, fraction, note, requested_by) "
-            "VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
-            (employee_id, start.isoformat(), end.isoformat(), json.dumps(requested_dates), leave_type, fraction, note, entered_by),
+            "INSERT INTO leave_requests(employee_id, start_date, end_date, selected_dates, leave_type, fraction, note, requested_by, status, decided_by, decided_at) "
+            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, 'approved', ?, CURRENT_TIMESTAMP)",
+            (employee_id, start.isoformat(), end.isoformat(), json.dumps(requested_dates), leave_type, fraction, note, entered_by, entered_by),
+        )
+        entry_id = cursor.lastrowid
+        db.executemany(
+            "INSERT INTO leave_days(employee_id, leave_date, leave_type, fraction, note, source, created_by, approved_by, entry_id) "
+            "VALUES(?, ?, ?, ?, ?, 'app', ?, ?, ?)",
+            [(employee_id, day, leave_type, fraction, note, entered_by, entered_by, entry_id) for day in requested_dates],
         )
         record_activity(
             db,
-            "A trimis o cerere de concediu",
-            "leave_request",
-            cursor.lastrowid,
+            "A adăugat concediu",
+            "leave_entry",
+            entry_id,
             f"{employee['name']} · {leave_type} · {dates[0].isoformat()} – {dates[-1].isoformat()} · {len(dates) * fraction:g} zile",
             actor_name=entered_by,
         )
-    return jsonify({"ok": True, "status": "pending", "created": len(dates), "excluded": (end - start).days + 1 - len(dates)})
+    return jsonify({"ok": True, "status": "added", "created": len(dates), "excluded": (end - start).days + 1 - len(dates)})
 
 
 @app.delete("/api/leave/<int:leave_id>")
@@ -1112,6 +1122,154 @@ def api_delete_leave(leave_id: int):
             f"{leave['name']} · {leave['leave_type']} · {leave['leave_date']} · {float(leave['fraction']):g} zile",
         )
     return jsonify({"ok": True})
+
+
+def next_workday(day: dt.date) -> dt.date:
+    day += dt.timedelta(days=1)
+    while day.weekday() >= 5 or day in romanian_public_holidays(day.year):
+        day += dt.timedelta(days=1)
+    return day
+
+
+def leave_entries_for(year: int, employee_ids: list[int] | None = None) -> list[dict]:
+    """Concediile anului ca perioade: fiecare concediu introdus în aplicație este o înregistrare;
+    zilele din importul Excel sunt grupate în perioade de zile lucrătoare consecutive."""
+    sql = (
+        "SELECT l.id, l.employee_id, e.name, t.name AS team_name, l.leave_date, l.leave_type, l.fraction, l.note, "
+        "l.source, l.created_by, l.entry_id, r.created_at AS entry_created_at, r.note AS entry_note, r.requested_by "
+        "FROM leave_days l JOIN employees e ON e.id = l.employee_id LEFT JOIN teams t ON t.id = e.team_id "
+        "LEFT JOIN leave_requests r ON r.id = l.entry_id WHERE substr(l.leave_date, 1, 4) = ?"
+    )
+    params: list = [str(year)]
+    if employee_ids:
+        sql += " AND l.employee_id IN (" + ",".join("?" for _ in employee_ids) + ")"
+        params.extend(employee_ids)
+    with db_session() as db:
+        rows = db.execute(sql + " ORDER BY l.employee_id, l.leave_date", params).fetchall()
+
+    def new_group(row, kind):
+        return {
+            "entry_id": row["entry_id"],
+            "kind": kind,
+            "employee_id": row["employee_id"],
+            "name": row["name"],
+            "team_name": row["team_name"] or "Nealocat",
+            "type": row["leave_type"],
+            "label": LEAVE_TYPES.get(row["leave_type"], LEAVE_TYPES["ALTELE"])["label"],
+            "fraction": float(row["fraction"]),
+            "dates": [],
+            "days": 0.0,
+            "note": (row["entry_note"] if row["entry_id"] else row["note"]) or "",
+            "entered_by": (row["requested_by"] if row["entry_id"] else row["created_by"]) or "Import Excel",
+            "entered_at": row["entry_created_at"] if row["entry_id"] else None,
+        }
+
+    groups: dict = {}
+    runs: list[dict] = []
+    open_runs: dict = {}
+    for row in rows:
+        if row["entry_id"]:
+            group = groups.setdefault(("entry", row["entry_id"], row["leave_type"]), new_group(row, "app"))
+        else:
+            kind = "excel" if row["source"] == "excel" else "app"
+            key = (row["employee_id"], row["leave_type"], float(row["fraction"]), row["source"], row["created_by"], row["note"])
+            day = dt.date.fromisoformat(row["leave_date"])
+            group = open_runs.get(key)
+            if group is None or next_workday(dt.date.fromisoformat(group["dates"][-1])) != day:
+                group = new_group(row, kind)
+                runs.append(group)
+                open_runs[key] = group
+        group["dates"].append(row["leave_date"])
+        group["days"] = round(group["days"] + float(row["fraction"]), 2)
+
+    entries = list(groups.values()) + runs
+    for entry in entries:
+        entry["dates"].sort()
+        entry["start"] = entry["dates"][0]
+        entry["end"] = entry["dates"][-1]
+        entry["sort_key"] = entry["entered_at"] or f"{entry['start']} 00:00:00"
+    # Ce vine din Excel nu are dată de introducere: stă înaintea concediilor introduse în aplicație.
+    entries.sort(key=lambda item: (item["entered_at"] is not None, item["sort_key"], item["start"], item["name"].casefold()))
+    return entries
+
+
+@app.get("/api/leave-entries")
+def api_leave_entries():
+    try:
+        year = parse_year(request.args.get("year"))
+        employee_id = int(request.args["employee_id"]) if request.args.get("employee_id") else None
+    except ValueError as exc:
+        return json_error(str(exc) or "Angajat invalid.")
+    entries = leave_entries_for(year, [employee_id] if employee_id else None)
+    leave_type = request.args.get("type")
+    if leave_type in LEAVE_TYPES:
+        entries = [entry for entry in entries if entry["type"] == leave_type]
+    if request.args.get("source") in ("app", "excel"):
+        entries = [entry for entry in entries if entry["kind"] == request.args["source"]]
+    return jsonify({"year": year, "entries": entries})
+
+
+@app.post("/api/leave-entries/delete")
+def api_delete_leave_entry():
+    body = request.get_json(silent=True) or {}
+    try:
+        employee_id = int(body.get("employee_id"))
+        dates = [dt.date.fromisoformat(str(day)).isoformat() for day in body.get("dates") or []]
+        entry_id = int(body["entry_id"]) if body.get("entry_id") else None
+    except (TypeError, ValueError):
+        return json_error("Concediul selectat nu este valid.")
+    if not dates:
+        return json_error("Concediul selectat nu are zile.")
+    placeholders = ",".join("?" for _ in dates)
+    with db_session() as db:
+        employee = db.execute("SELECT name FROM employees WHERE id = ?", (employee_id,)).fetchone()
+        if not employee:
+            return json_error("Angajatul nu a fost găsit.", 404)
+        sql = f"DELETE FROM leave_days WHERE employee_id = ? AND leave_date IN ({placeholders})"
+        params = [employee_id, *dates]
+        if entry_id:
+            sql += " AND entry_id = ?"
+            params.append(entry_id)
+        else:
+            sql += " AND entry_id IS NULL"
+        deleted = db.execute(sql, params).rowcount
+        if not deleted:
+            return json_error("Concediul nu a fost găsit sau a fost deja șters.", 404)
+        if entry_id and not db.execute("SELECT 1 FROM leave_days WHERE entry_id = ?", (entry_id,)).fetchone():
+            db.execute("DELETE FROM leave_requests WHERE id = ?", (entry_id,))
+        record_activity(
+            db, "A șters concediu", "leave_entry", entry_id,
+            f"{employee['name']} · {dates[0]} – {dates[-1]} · {deleted} zile din calendar",
+        )
+    return jsonify({"ok": True, "deleted": deleted})
+
+
+@app.get("/export-concedii.pdf")
+def export_leave_pdf():
+    try:
+        year = parse_year(request.args.get("year"))
+        ids = [int(part) for part in request.args.get("ids", "").split(",") if part.strip()]
+    except ValueError:
+        return json_error("Selecția de angajați nu este validă.")
+    summary = {row["id"]: row for row in summary_for(year)["employees"]}
+    selected = [summary[employee_id] for employee_id in ids if employee_id in summary] if ids else sorted(summary.values(), key=lambda row: row["name"].casefold())
+    if not selected:
+        return json_error("Alege cel puțin un angajat.")
+    entries = leave_entries_for(year, [row["id"] for row in selected])
+    people = []
+    for employee in selected:
+        own = sorted((entry for entry in entries if entry["employee_id"] == employee["id"]), key=lambda item: (item["start"], item["sort_key"]))
+        totals: dict = {}
+        for entry in own:
+            totals[entry["type"]] = round(totals.get(entry["type"], 0.0) + entry["days"], 2)
+        people.append({"summary": employee, "entries": own, "totals": totals})
+    pdf = build_leave_pdf(year, people, local_today())
+    if len(selected) == 1:
+        slug = "".join(char if char.isalnum() else "-" for char in selected[0]["name"]).strip("-").lower()
+        filename = f"concedii-{year}-{slug}.pdf"
+    else:
+        filename = f"concedii-{year}-{len(selected)}-angajati.pdf"
+    return Response(pdf, mimetype="application/pdf", headers={"Content-Disposition": f"attachment; filename={filename}"})
 
 
 @app.get("/export.csv")
